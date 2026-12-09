@@ -318,6 +318,83 @@ func TestMapList(t *testing.T) {
 	}
 }
 
+func TestHas(t *testing.T) {
+	r := readerFor(t, `Param:
+  - ConfigId: S
+    Conf:
+      Null:
+      Empty: ""
+      EmptyList: []
+      Value: 3
+      Old_Name: x
+      Other: 1
+`)
+	s := r.Section("S")
+
+	cases := []struct {
+		name    string
+		key     string
+		aliases []string
+		want    bool
+	}{
+		{name: "없음", key: "Missing", want: false},
+		{name: "null 은 없음", key: "Null", want: false},
+		{name: "빈 문자열은 있음", key: "Empty", want: true},
+		{name: "빈 목록은 있음", key: "EmptyList", want: true},
+		{name: "값 있음", key: "Value", want: true},
+		{name: "별칭", key: "New_Name", aliases: []string{"Old_Name"}, want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := s.Has(tc.key, tc.aliases...); got != tc.want {
+				t.Errorf("Has(%q) = %v, %v 이어야 합니다", tc.key, got, tc.want)
+			}
+		})
+	}
+
+	// Has 로 물어본 키(별칭 포함)는 읽은 키로 기록합니다. 값을 비운(null) 키도 오타 경고를 내지 않습니다.
+	want := []string{"S 에 모르는 키 Other — 읽지 않습니다(오타인지 확인하세요)"}
+	if got := r.Warnings(); !reflect.DeepEqual(got, want) {
+		t.Errorf("경고\n got: %q\nwant: %q", got, want)
+	}
+	if err := r.Err(); err != nil {
+		t.Errorf("Has 는 오류를 남기지 않습니다: %v", err)
+	}
+}
+
+func TestHasThenRequired(t *testing.T) {
+	r := readerFor(t, `Param:
+  - ConfigId: S
+    Conf:
+      Run_Times: []
+      Remind_Days: []
+`)
+	s := r.Section("S")
+
+	// 적으면 비울 수 없고, 빼면 기본값
+	runTimes := []string{"10:00"}
+	if s.Has("Run_Times") {
+		runTimes = s.Strings("Run_Times").Required()
+	}
+	// 빼면 기본값, 빈 목록은 "끔"
+	remindDays := []int{7, 3, 1}
+	if s.Has("Remind_Days") {
+		remindDays, _ = s.Ints("Remind_Days").Get()
+	}
+	// 빼면 기본값
+	retryDays := []int{1}
+	if s.Has("Retry_Days") {
+		retryDays = s.Ints("Retry_Days").Required()
+	}
+
+	if runTimes != nil || remindDays != nil || !reflect.DeepEqual(retryDays, []int{1}) {
+		t.Errorf("runTimes = %v, remindDays = %v, retryDays = %v", runTimes, remindDays, retryDays)
+	}
+	if got, want := errorLines(r.Err()), []string{"S.Run_Times: 필수 값이 비어 있습니다"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("오류\n got: %q\nwant: %q", got, want)
+	}
+}
+
 func TestNilValueIsAbsent(t *testing.T) {
 	r := readerFor(t, "Param:\n  - ConfigId: S\n    Conf:\n      Empty:\n")
 	if got := r.Section("S").String("Empty").Default("def"); got != "def" {

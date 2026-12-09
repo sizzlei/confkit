@@ -142,6 +142,33 @@ func TestStrings(t *testing.T) {
 	}, func(s *confkit.Section) (interface{}, bool) { return s.Strings("K").Get() })
 }
 
+func TestInts(t *testing.T) {
+	runAccessor(t, []accessorCase{
+		{name: "정수 항목", raw: []interface{}{7, 3, 1}, want: []int{7, 3, 1}, present: true},
+		{name: "int64 · uint64 · 소수부 없는 float64", raw: []interface{}{int64(4), uint64(5), float64(6)}, want: []int{4, 5, 6}, present: true},
+		{name: "숫자 문자열 · 공백 정리", raw: []interface{}{"14", " 2 "}, want: []int{14, 2}, present: true},
+		{name: "[]int", raw: []int{9}, want: []int{9}, present: true},
+		{name: "빈 목록은 없음", raw: []interface{}{}, present: false},
+		{name: "목록 아님", raw: "7,3,1", errHas: "S.K: 목록이어야 합니다(실제: string)"},
+		{name: "정수 하나는 목록 아님", raw: 7, errHas: "S.K: 목록이어야 합니다(실제: int)"},
+		{name: "소수부 있는 항목", raw: []interface{}{1, 1.5}, errHas: "S.K[1]: 정수여야 합니다(소수부가 있음: 1.5)"},
+		{name: "숫자 아닌 문자열 항목", raw: []interface{}{1, "x"}, errHas: "S.K[1]: 정수여야 합니다(숫자가 아닌 문자열)"},
+		{name: "빈 문자열 항목", raw: []interface{}{1, " "}, errHas: "S.K[1]: 빈 문자열입니다"},
+		{name: "null 항목", raw: []interface{}{1, nil}, errHas: "S.K[1]: 정수여야 합니다(실제: <nil>)"},
+		{name: "bool 항목", raw: []interface{}{true}, errHas: "S.K[0]: 정수여야 합니다(실제: bool)"},
+	}, func(s *confkit.Section) (interface{}, bool) { return s.Ints("K").Get() })
+
+	t.Run("빈 목록은 Default 가 이김", func(t *testing.T) {
+		r, s := one([]interface{}{})
+		if got := s.Ints("K").Default([]int{7, 3, 1}); !reflect.DeepEqual(got, []int{7, 3, 1}) {
+			t.Errorf("got = %v", got)
+		}
+		if err := r.Err(); err != nil {
+			t.Errorf("err = %v", err)
+		}
+	})
+}
+
 func TestYAMLTypes(t *testing.T) {
 	p, err := confkit.Parse([]byte(`Param:
   - ConfigId: S
@@ -154,6 +181,8 @@ func TestYAMLTypes(t *testing.T) {
       RunAt: "04:30"
       Hosts: [a, b]
       Project: 21963
+      Days: [7, 3, 1]
+      Mixed: ["14", 1]
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +210,12 @@ func TestYAMLTypes(t *testing.T) {
 	}
 	if v := s.ID("Project").Required(); v != "21963" {
 		t.Errorf("Project = %q", v)
+	}
+	if v := s.Ints("Days").Required(); !reflect.DeepEqual(v, []int{7, 3, 1}) {
+		t.Errorf("Days = %v", v)
+	}
+	if v := s.Ints("Mixed").Required(); !reflect.DeepEqual(v, []int{14, 1}) {
+		t.Errorf("Mixed = %v", v)
 	}
 	if err := r.Err(); err != nil {
 		t.Fatalf("오류가 없어야 합니다: %v", err)

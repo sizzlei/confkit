@@ -91,6 +91,38 @@ func ExampleReader_Err() {
 	// server.Workers: 1 이상이어야 합니다(실제: 0)
 }
 
+// 접근자는 빈 목록을 키가 없는 것과 똑같이 봅니다. 둘을 구분해야 하면 Has 로 먼저 확인합니다.
+func ExampleSection_Has() {
+	p, _ := confkit.Parse([]byte(`Param:
+  - ConfigId: job
+    Conf:
+      Run_Times: []
+      Remind_Days: []
+      Retry_Days: [30, 7, "1"]
+`))
+
+	r := confkit.NewReader(p)
+	job := r.Section("job")
+
+	// 빼면 기본값, 적었으면 비울 수 없음
+	runTimes := []string{"10:00", "16:00"}
+	if job.Has("Run_Times") {
+		runTimes = job.Strings("Run_Times").Required()
+	}
+	// 빼면 기본값, 빈 목록은 "끔"
+	remind := []int{7, 3, 1}
+	if job.Has("Remind_Days") {
+		remind, _ = job.Ints("Remind_Days").Get()
+	}
+	retry := job.Ints("Retry_Days").Check(confkit.Each(confkit.Between(1, 60)), confkit.Unique).Default([]int{1})
+
+	fmt.Println(runTimes == nil, remind == nil, retry)
+	fmt.Println(r.Err())
+	// Output:
+	// true true [30 7 1]
+	// job.Run_Times: 필수 값이 비어 있습니다
+}
+
 func ExampleMerge() {
 	base, _ := confkit.Parse([]byte(`Param:
   - ConfigId: database

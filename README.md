@@ -155,12 +155,28 @@ for _, w := range r.Warnings() {
 }
 ```
 
-- 접근자(`String` · `ID` · `Int` · `Bool` · `Duration` · `Clock` · `Strings`) → `Check(...)` → `Required()` · `Default(v)` · `Get()` 순서로 씁니다.
+- 접근자(`String` · `ID` · `Int` · `Bool` · `Duration` · `Clock` · `Strings` · `Ints`) → `Check(...)` → `Required()` · `Default(v)` · `Get()` 순서로 씁니다.
 - 오류는 첫 건에서 멈추지 않고 모두 모읍니다. 문구는 `경로: 사유` 이며 문자열 값은 넣지 않습니다.
 - 읽은 키를 기록해 두었다가 읽지 않은 섹션 · 키를 `Warnings` 로 알려 줍니다. 키 목록 표를 따로 관리하지 않아도 됩니다.
   - 조건에 따라 읽는 키는 `Known(keys...)`, 다른 곳에서 읽는 섹션은 `KnownSections(names...)` 로 표시합니다.
 - 중첩 map 은 `Sub(key)`, map 목록은 `MapList(key)` 로 읽으며 항목 안의 모르는 키도 경고합니다.
 - 여러 값을 함께 봐야 하는 검사는 `Section.Failf` · `Reader.Errorf` 로 같은 오류 목록에 남깁니다.
+- 접근자는 빈 문자열 · 빈 목록을 키가 없는 것과 똑같이 "없음"으로 봅니다. 둘을 구분해야 하면 `Has(key)` 로 먼저 확인합니다.
+  - `Has` 는 null 이 아닌 값으로 적혀 있으면 true(빈 값도 true)이고, 물어본 키를 읽은 키로 기록합니다.
+
+```go
+// 적으면 비울 수 없고, 빼면 기본값
+times := defaultTimes
+if sec.Has("Run_Times") {
+	times = sec.Strings("Run_Times").Required() // [] 면 "필수 값이 비어 있습니다"
+}
+
+// 빈 목록이 "끔" 이라는 뜻인 값
+days := defaultDays
+if sec.Has("Remind_Days") {
+	days, _ = sec.Ints("Remind_Days").Check(confkit.Each(confkit.Between(0, 60))).Get() // [] → nil(끔)
+}
+```
 
 ### 타입 규칙
 
@@ -173,6 +189,7 @@ for _, w := range r.Warnings() {
 | `Duration` | `"30s"` · `"5m"` · `"1h30m"` | 단위 없는 숫자 |
 | `Clock` | `"HH:MM"`(24시간제) | 그 밖 |
 | `Strings` | 문자열 목록(항목 공백 정리, 빈 목록은 없음) | 목록 아님 · 문자열 아닌 항목 · 빈 항목 |
+| `Ints` | 정수 목록(항목은 `Int` 와 같은 규칙 · 숫자 문자열 허용, 빈 목록은 없음) | 목록 아님 · 정수 아닌 항목 · 빈 항목 |
 | `Sub` · `MapList` | 키가 문자열인 map / map 목록 | 따옴표 없는 숫자 키(앞자리 0 이 사라질 수 있음) |
 
 ### 검사 함수
@@ -182,7 +199,7 @@ for _, w := range r.Warnings() {
 | `Min(lo)` · `Max(hi)` · `Between(lo, hi)` | 숫자 · `time.Duration` |
 | `OneOf(vals...)` | 같은 타입 값 중 하나 |
 | `Match(re, want)` | 정규식(`want` 는 오류에 보여 줄 형식 설명) |
-| `Each(fn)` · `Unique` | 문자열 목록의 항목마다 · 중복 금지(오류 경로에 `[i]`) |
+| `Each(fn)` · `Unique` | 목록(`Strings` · `Ints`)의 항목마다 · 중복 금지(오류 경로에 `[i]`) |
 
 직접 만든 `func(T) error` 도 `Check` 에 넘길 수 있습니다.
 
@@ -308,6 +325,8 @@ import "github.com/sizzlei/confkit" // 이전: "github.com/sizzlei/confloader"
 | `toBool` · 키가 없으면 true 인 값 | `Bool(key).Default(true)` |
 | `parseClock` · `time.ParseDuration` | `Clock(key)` · `Duration(key)` |
 | 문자열 목록 · 형식 · 중복 검사 | `Strings(key).Check(Each(Match(re, "설명")), Unique)` |
+| 정수 목록 · 범위 · 중복 검사 | `Ints(key).Check(Each(Between(…)), Unique)` |
+| 키가 있는지(빈 값과 키 없음 구분) | `Has(key)` |
 | 필수 누락을 모아 알리는 `validate` | `Required()` + `Reader.Err()` |
 | `knownKeys` · `checkKeys` · `unknownKeys` · `retiredKeys` | `Reader.Warnings()` + `Known` · `KnownSections` · `Retired` |
 | 원격 YAML 파싱 + 이어 붙이기 + 덮어쓰기 경고 | `Parse` + `Merge` + `[]Override` |

@@ -72,6 +72,9 @@ func TestEachAndUnique(t *testing.T) {
       Codes: ["0123", "12"]
       Dups: ["a", "b", "a"]
       Good: ["0001", "0002"]
+      Days: [7, 90, 3]
+      DupDays: [7, 3, "7"]
+      GoodDays: [7, 3, 1]
 `)
 	s := r.Section("S")
 	four := confkit.Match(regexp.MustCompile(`^\d{4}$`), "4자리 숫자")
@@ -80,14 +83,24 @@ func TestEachAndUnique(t *testing.T) {
 	s.Strings("Dups").Check(confkit.Unique).Get()
 	good := s.Strings("Good").Check(confkit.Each(four), confkit.Unique).Required()
 
+	// 정수 목록에도 같은 함수를 씁니다. 범위 검사(Between)는 untyped 상수에서 int 로 추론됩니다.
+	s.Ints("Days").Check(confkit.Each(confkit.Between(0, 60))).Get()
+	s.Ints("DupDays").Check(confkit.Unique).Get()
+	goodDays := s.Ints("GoodDays").Check(confkit.Each(confkit.Between(0, 60)), confkit.Unique).Required()
+
 	want := []string{
 		"S.Codes[1]: 형식이 올바르지 않습니다(4자리 숫자)",
 		"S.Dups[2]: [0] 과 같은 값입니다",
+		"S.Days[1]: 0~60 범위여야 합니다(실제: 90)",
+		"S.DupDays[2]: [0] 과 같은 값입니다",
 	}
 	if got := errorLines(r.Err()); !reflect.DeepEqual(got, want) {
 		t.Errorf("오류\n got: %q\nwant: %q", got, want)
 	}
 	if !reflect.DeepEqual(good, []string{"0001", "0002"}) {
 		t.Errorf("Good = %v", good)
+	}
+	if !reflect.DeepEqual(goodDays, []int{7, 3, 1}) {
+		t.Errorf("GoodDays = %v", goodDays)
 	}
 }

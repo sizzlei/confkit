@@ -76,11 +76,12 @@ func Match(re *regexp.Regexp, want string) func(string) error {
 	}
 }
 
-// Each 는 문자열 목록의 항목마다 fn 을 적용합니다. 실패하면 경로에 항목 번호([i])가 붙습니다.
+// Each 는 목록(Strings · Ints)의 항목마다 fn 을 적용합니다. 실패하면 경로에 항목 번호([i])가 붙습니다.
 //
 //	sec.Strings("Hosts").Check(confkit.Each(confkit.Match(hostRe, "호스트 이름")))
-func Each(fn func(string) error) func([]string) error {
-	return func(vals []string) error {
+//	sec.Ints("Remind_Days").Check(confkit.Each(confkit.Between(0, 60)))
+func Each[T any](fn func(T) error) func([]T) error {
+	return func(vals []T) error {
 		for i, v := range vals {
 			if err := fn(v); err != nil {
 				return &itemError{index: i, err: err}
@@ -90,9 +91,9 @@ func Each(fn func(string) error) func([]string) error {
 	}
 }
 
-// Unique 는 문자열 목록에 같은 값이 두 번 이상 있는지 검사합니다. 두 번째로 나온 항목 번호를 오류 경로에 붙입니다.
-func Unique(vals []string) error {
-	seen := make(map[string]int, len(vals))
+// Unique 는 목록(Strings · Ints)에 같은 값이 두 번 이상 있는지 검사합니다. 두 번째로 나온 항목 번호를 오류 경로에 붙입니다.
+func Unique[T comparable](vals []T) error {
+	seen := make(map[T]int, len(vals))
 	for i, v := range vals {
 		if first, dup := seen[v]; dup {
 			return &itemError{index: i, err: fmt.Errorf("[%d] 과 같은 값입니다", first)}

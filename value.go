@@ -125,6 +125,13 @@ func (s *Section) Strings(key string, aliases ...string) Value[[]string] {
 	return get(s, key, aliases, toStrings)
 }
 
+// Ints 는 정수 목록 값입니다. 항목은 Int 와 같은 규칙(숫자 문자열 허용, 소수부는 오류)이며 빈 목록은 "없음"입니다.
+// 목록이 아니거나, 정수가 아니거나 비어 있는 항목이 있으면 오류입니다(경로에 [i]).
+// 빈 목록과 키 없음을 구분해야 하면 Has 를 함께 쓰세요.
+func (s *Section) Ints(key string, aliases ...string) Value[[]int] {
+	return get(s, key, aliases, toInts)
+}
+
 // get 은 key 를 찾아 conv 로 바꾼 Value 를 만듭니다. conv 의 두 번째 값은 "있음" 입니다(빈 문자열 · 빈 목록은 false).
 func get[T any](s *Section, key string, aliases []string, conv func(interface{}) (T, bool, error)) Value[T] {
 	path, _, raw, ok := s.lookup(key, aliases)
@@ -301,6 +308,37 @@ func toStrings(raw interface{}) ([]string, bool, error) {
 			return nil, false, &itemError{index: i, err: errors.New("빈 문자열입니다")}
 		}
 		out = append(out, s)
+	}
+	return out, true, nil
+}
+
+func toInts(raw interface{}) ([]int, bool, error) {
+	var items []interface{}
+	switch t := raw.(type) {
+	case []interface{}:
+		items = t
+	case []int:
+		items = make([]interface{}, len(t))
+		for i, n := range t {
+			items[i] = n
+		}
+	default:
+		return nil, false, fmt.Errorf("목록이어야 합니다(실제: %T)", raw)
+	}
+	if len(items) == 0 {
+		return nil, false, nil
+	}
+
+	out := make([]int, 0, len(items))
+	for i, item := range items {
+		n, present, err := toInt(item)
+		if err != nil {
+			return nil, false, &itemError{index: i, err: err}
+		}
+		if !present {
+			return nil, false, &itemError{index: i, err: errors.New("빈 문자열입니다")}
+		}
+		out = append(out, n)
 	}
 	return out, true, nil
 }

@@ -217,6 +217,15 @@ func (s *Section) Keys() []string {
 	return keys
 }
 
+// Has 는 key(없으면 aliases)가 null 이 아닌 값으로 적혀 있는지입니다. 빈 문자열 · 빈 목록도 적힌 것으로 봅니다.
+// 접근자는 빈 값을 키가 없는 것과 똑같이 "없음"으로 보므로, 둘을 구분해야 할 때 씁니다
+// (적었으면 비울 수 없고 빼면 기본값인 값, 빈 목록이 "끔"이라는 뜻인 값 등).
+// 요청한 이름을 모두 읽은 키로 기록하므로, 값을 비워 둔(null) 키도 모르는 키로 경고하지 않습니다.
+func (s *Section) Has(key string, aliases ...string) bool {
+	_, _, _, ok := s.lookup(key, aliases)
+	return ok
+}
+
 // Known 은 읽지 않았지만 아는 키로 표시합니다(조건에 따라 읽는 키 등). 모르는 키 경고에서 빠집니다.
 func (s *Section) Known(keys ...string) {
 	for _, k := range keys {
