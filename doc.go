@@ -29,6 +29,13 @@
 //	if err := r.Err(); err != nil { ... }
 //	warnings := r.Warnings()
 //
+// # 여러 설정 합치기
+//
+// Merge 는 여러 Param 을 섹션 단위로 합칩니다. 같은 섹션은 뒤 레이어가 통째로 이기며,
+// 덮어쓴 섹션은 Override 로 돌려줍니다.
+//
+//	merged, overrides := confkit.Merge(base, override)
+//
 // # confloader 와의 관계
 //
 // github.com/sizzlei/confloader 를 대체합니다. Param · Conf 타입의 이름 · 필드 · YAML 태그와

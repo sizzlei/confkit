@@ -178,6 +178,28 @@ for _, w := range r.Warnings() {
 
 직접 만든 `func(T) error` 도 `Check` 에 넘길 수 있습니다.
 
+## 여러 설정 합치기 — Merge
+
+설정을 여러 곳(기본값 파일 · 원격 설정 · Parameter Store 등)에서 읽어 합칠 때 씁니다.
+
+```go
+base, err := confkit.LoadFile("defaults.yml")
+// ...
+override, err := c.Param(ctx, "/app/prod/config")
+// ...
+merged, overrides := confkit.Merge(base, override)
+for _, o := range overrides {
+	log.Printf("레이어 %d 의 %s 섹션이 레이어 %d 를 덮어씀", o.Layer, o.Section, o.Prev)
+}
+r := confkit.NewReader(merged)
+```
+
+- 같은 섹션은 뒤 레이어가 **통째로** 이깁니다. 키 단위로 섞지 않으므로, 뒤 섹션에 없는 키가 앞 섹션에서 남지 않습니다.
+- 결과는 섹션 이름당 하나이며, 섹션이 처음 나온 순서입니다.
+- 레이어 사이에서 덮어쓴 섹션을 `Override{Section, Layer, Prev}` 로 돌려줍니다(레이어 번호는 인자 순서, 0부터). 경고로 알릴지, 어떤 섹션을 예외로 둘지는 호출하는 쪽이 정합니다.
+- 한 레이어 안에 같은 섹션이 여러 번이면 마지막 것을 씁니다(`Keyload` 와 같음).
+- 섹션의 `Conf` map 은 복사하지 않습니다.
+
 ## confloader 에서 옮기기
 
 | confloader | confkit |
