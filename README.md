@@ -1,14 +1,22 @@
 # confkit
 
-YAML 설정을 파일 · AWS SSM Parameter Store 에서 읽고, JSON Secret 을 AWS Secrets Manager 에서 읽는 Go 패키지입니다.
+YAML 설정을 읽고, 검사하고, 합치고, 다시 받아 쓰는 Go 패키지입니다.
 
-- AWS 호출은 [aws-sdk-go-v2](https://github.com/aws/aws-sdk-go-v2) 만 사용합니다. 기본 자격 증명 체인이 EKS Pod Identity 를 지원합니다.
-- [confloader](https://github.com/sizzlei/confloader) 를 대체합니다. 타입 · 헬퍼 동작이 같아서 import 경로와 로더 호출만 바꾸면 됩니다.
+- **로더**: 파일 · AWS SSM Parameter Store(YAML), AWS Secrets Manager(JSON) 를 읽습니다. AWS 호출은 [aws-sdk-go-v2](https://github.com/aws/aws-sdk-go-v2) 만 쓰며, 기본 자격 증명 체인이 EKS Pod Identity 를 지원합니다.
+- **섹션 리더**: 값을 타입별로 꺼내고 검사합니다. 오류는 모아서 한 번에 돌려주고, 읽지 않은 섹션 · 키(오타)는 경고로 알려 줍니다.
+- **Merge**: 여러 설정을 섹션 단위로 합치고, 덮어쓴 섹션을 알려 줍니다.
+- **Holder**: 원격 설정을 다시 받아 바뀌었을 때만 적용하고, 실패하면 마지막 정상 설정을 유지합니다.
+
+[confloader](https://github.com/sizzlei/confloader) 를 대체합니다. 타입 · 헬퍼 동작이 같아서 import 경로와 로더 호출만 바꾸면 됩니다([옮기기](#confloader-에서-옮기기)).
+
+목차: [설치](#설치) · [설정 규격](#설정-규격) · [사용법](#사용법) · [옵션](#옵션) · [오류](#오류) · [섹션 리더](#섹션-리더--값-꺼내기--검사--모르는-키-경고) · [Merge](#여러-설정-합치기--merge) · [Holder](#설정-다시-받기--holder) · [confloader 에서 옮기기](#confloader-에서-옮기기)
+
+실행되는 예제는 [example_test.go](example_test.go) 에 있습니다(`go test` 가 출력까지 확인).
 
 ## 설치
 
 ```sh
-go get github.com/sizzlei/confkit
+go get github.com/sizzlei/confkit@latest
 ```
 
 Go 1.22 이상이 필요합니다.
@@ -250,17 +258,77 @@ if err != nil {
 
 ## confloader 에서 옮기기
 
+1~4 만 하면 기존 코드가 그대로 동작합니다. 5 는 원할 때 레포별로 천천히 해도 됩니다.
+
+### 1. 의존성 바꾸기
+
+```sh
+go get github.com/sizzlei/confkit@latest
+# import 를 바꾼 뒤(2)
+go mod tidy
+```
+
+`go mod tidy` 뒤 go.mod 에서 `github.com/sizzlei/confloader` 가 빠집니다. 다른 곳에서 쓰지 않으면 `github.com/aws/aws-sdk-go`(v1) · `github.com/jmespath/go-jmespath` 도 함께 빠집니다.
+
+태그를 올린 직후에는 Go 모듈 프록시가 새 버전을 아직 모를 수 있습니다. 그럴 때는 `GOPROXY=direct go get github.com/sizzlei/confkit@<버전>` 으로 받습니다.
+
+### 2. import · 이름 바꾸기
+
+```go
+import "github.com/sizzlei/confkit" // 이전: "github.com/sizzlei/confloader"
+```
+
+코드의 `confloader.` 를 `confkit.` 로 바꿉니다. 별칭으로 import 한 곳(`conf "github.com/sizzlei/confloader"` 등)도 있으니, 로더 호출은 패키지 이름 대신 함수 이름(`AWSParamLoader` · `AWSSecretLoader` · `FileLoader`)으로 찾습니다.
+
+### 3. 로더 호출 바꾸기
+
 | confloader | confkit |
 |---|---|
-| `FileLoader(path)` | `LoadFile(path)` — 파일을 읽지 못하면 오류(confloader 는 빈 설정) |
+| `FileLoader(path)` | `LoadFile(path)` |
 | `AWSParamLoader(region, key)` · `AWSParamLoaderV2(ctx, region, key)` | `LoadParam(ctx, key, WithRegion(region))` |
 | `AWSSecretLoader(region, key)` · `AWSSecretLoaderV2(ctx, region, key)` | `LoadSecret(ctx, key, WithRegion(region))` |
-| `Param` · `Conf` · `Keyload` · `Conflist` · `InterfaceToSlice` | 같음(새 코드는 섹션 리더 사용) |
+| `Param` · `Conf` · `Keyload` · `Conflist` · `InterfaceToSlice` | 그대로 |
 
-달라진 동작은 두 가지입니다.
+여러 값을 읽는다면 `NewClient` 로 한 번 만들어 재사용합니다.
 
-- 파일이 없거나 읽지 못하면 오류입니다.
+### 4. 달라진 동작 확인
+
+- 파일이 없거나 읽지 못하면 오류입니다(confloader 는 빈 설정).
 - 내용이 있는데 `Param` 목록이 없는 YAML 은 `ErrNoParam` 입니다(confloader 는 빈 설정).
+- AWS 호출 1건에 기본 30초 제한이 걸립니다(`WithTimeout` 으로 변경).
+
+### 5. (선택) 직접 만든 보조 코드를 confkit 로 바꾸기
+
+`Keyload` 결과 map 을 다루려고 각자 만들어 둔 코드는 아래처럼 바꿀 수 있습니다.
+
+| 지금 코드 | confkit |
+|---|---|
+| `getString` · `firstNonEmpty(a, b)` | `String(key, alias)` |
+| `toInt` · `requiredInt` · 범위 검사 | `Int(key).Check(Min(…) · Between(…))` · `Required()` |
+| `toBool` · 키가 없으면 true 인 값 | `Bool(key).Default(true)` |
+| `parseClock` · `time.ParseDuration` | `Clock(key)` · `Duration(key)` |
+| 문자열 목록 · 형식 · 중복 검사 | `Strings(key).Check(Each(Match(re, "설명")), Unique)` |
+| 필수 누락을 모아 알리는 `validate` | `Required()` + `Reader.Err()` |
+| `knownKeys` · `checkKeys` · `unknownKeys` · `retiredKeys` | `Reader.Warnings()` + `Known` · `KnownSections` · `Retired` |
+| 원격 YAML 파싱 + 이어 붙이기 + 덮어쓰기 경고 | `Parse` + `Merge` + `[]Override` |
+| 재조회 Holder · 재시도 간격 · 대기 함수 | `NewHolder` · `WaitFirst` · `Refresh` |
+
+바꿀 때 규칙이 더 엄격해지는 곳이 있습니다. 설정 값을 먼저 확인하세요.
+
+- 문자열 자리에 숫자가 오면 오류입니다(이전에는 흔히 빈 값으로 넘어감). 따옴표로 감싸면 됩니다.
+- 정수에 소수부가 있으면 오류입니다(잘라서 받지 않음).
+- Bool 은 `true` · `false` 만 받습니다(`yes` · `1` 은 오류).
+- 문자열 목록에 빈 항목이 있으면 오류입니다.
+- 오류 문구가 `경로: 사유` 형식으로 바뀌고, 오류를 한 번에 모아 돌려줍니다. 오류 문구를 비교하는 테스트는 고쳐야 합니다.
+
+### 6. 확인
+
+```sh
+go list -m all | grep aws-sdk-go   # v1 을 직접 쓰지 않으면 aws-sdk-go-v2 만 나옴
+go vet ./... && go test ./...
+```
+
+기존 설정 예시 파일을 읽는 테스트가 있다면 값 · 경고가 바뀌지 않았는지 함께 확인합니다.
 
 ## 라이선스
 
