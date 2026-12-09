@@ -80,7 +80,7 @@ func (p Param) Conflist() []string {
 // InterfaceToSlice 는 YAML 문자열 목록 값을 []string 으로 바꿉니다.
 // 값이 목록이 아니거나 항목이 문자열이 아니면 panic 합니다(confloader 와 같은 동작).
 //
-// Deprecated: 타입이 다르면 panic 하므로 새 코드에서는 쓰지 않습니다. confloader 이관 호환용입니다.
+// Deprecated: 타입이 다르면 panic 하므로 새 코드에서는 Reader 의 Section.Strings 를 씁니다. confloader 이관 호환용입니다.
 func InterfaceToSlice(i interface{}) []string {
 	var out []string
 	for _, v := range i.([]interface{}) {

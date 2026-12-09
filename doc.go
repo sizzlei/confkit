@@ -17,6 +17,18 @@
 //	    Conf:
 //	      Channel: alerts
 //
+// # 섹션 리더
+//
+// Reader 로 섹션의 값을 타입별로 꺼내고 검사합니다. 오류는 모아서 한 번에 돌려주고,
+// 읽지 않은 섹션 · 키는 경고로 알려 줍니다.
+//
+//	r := confkit.NewReader(p)
+//	db := r.Section("database").Required()
+//	host := db.String("Host").Required()
+//	port := db.Int("Port").Check(confkit.Between(1, 65535)).Default(3306)
+//	if err := r.Err(); err != nil { ... }
+//	warnings := r.Warnings()
+//
 // # confloader 와의 관계
 //
 // github.com/sizzlei/confloader 를 대체합니다. Param · Conf 타입의 이름 · 필드 · YAML 태그와

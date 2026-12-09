@@ -119,6 +119,65 @@ if errors.As(err, &nf) {
 }
 ```
 
+## 섹션 리더 — 값 꺼내기 · 검사 · 모르는 키 경고
+
+`Keyload` 결과 map 에서 타입 단언으로 값을 꺼내는 대신 `Reader` 를 씁니다.
+
+```go
+r := confkit.NewReader(p)
+db := r.Section("database").Required()
+noti := r.Section("notification")
+
+cfg := Config{
+	Host:     db.String("Host").Required(),
+	Port:     db.Int("Port").Check(confkit.Between(1, 65535)).Default(3306),
+	Schemas:  db.Strings("Schemas").Required(),
+	Timeout:  db.Duration("Timeout").Check(confkit.Min(time.Second)).Default(10 * time.Second),
+	DryRun:   db.Bool("Dry_Run").Default(true),
+	RunAt:    db.Clock("Run_At").Default(confkit.Clock{Hour: 3}),
+	Channel:  noti.String("Channel", "Channel_Name").Default(""), // 뒤 이름은 별칭
+}
+db.Retired("Old_Key", "더 이상 쓰지 않습니다")
+
+if err := r.Err(); err != nil {
+	return err // 오류를 전부 모아 한 번에(errors.Join)
+}
+for _, w := range r.Warnings() {
+	log.Println(w) // 모르는 섹션 · 키, 폐기 키
+}
+```
+
+- 접근자(`String` · `ID` · `Int` · `Bool` · `Duration` · `Clock` · `Strings`) → `Check(...)` → `Required()` · `Default(v)` · `Get()` 순서로 씁니다.
+- 오류는 첫 건에서 멈추지 않고 모두 모읍니다. 문구는 `경로: 사유` 이며 문자열 값은 넣지 않습니다.
+- 읽은 키를 기록해 두었다가 읽지 않은 섹션 · 키를 `Warnings` 로 알려 줍니다. 키 목록 표를 따로 관리하지 않아도 됩니다.
+  - 조건에 따라 읽는 키는 `Known(keys...)`, 다른 곳에서 읽는 섹션은 `KnownSections(names...)` 로 표시합니다.
+- 중첩 map 은 `Sub(key)`, map 목록은 `MapList(key)` 로 읽으며 항목 안의 모르는 키도 경고합니다.
+- 여러 값을 함께 봐야 하는 검사는 `Section.Failf` · `Reader.Errorf` 로 같은 오류 목록에 남깁니다.
+
+### 타입 규칙
+
+| 접근자 | 받는 값 | 오류 |
+|---|---|---|
+| `String` | 문자열(앞뒤 공백 정리, 빈 문자열은 없음) | 숫자 · bool 등 |
+| `ID` | 문자열 또는 정수 → 문자열 | 소수 · 그 밖 |
+| `Int` | 정수, 소수부 없는 실수, 숫자 문자열 | 소수부가 있는 값(잘라서 받지 않음) |
+| `Bool` | `true` · `false`, 문자열 `"true"` · `"false"`(대소문자 무시) | 그 밖(조용히 false 로 넘기지 않음) |
+| `Duration` | `"30s"` · `"5m"` · `"1h30m"` | 단위 없는 숫자 |
+| `Clock` | `"HH:MM"`(24시간제) | 그 밖 |
+| `Strings` | 문자열 목록(항목 공백 정리, 빈 목록은 없음) | 목록 아님 · 문자열 아닌 항목 · 빈 항목 |
+| `Sub` · `MapList` | 키가 문자열인 map / map 목록 | 따옴표 없는 숫자 키(앞자리 0 이 사라질 수 있음) |
+
+### 검사 함수
+
+| 함수 | 대상 |
+|---|---|
+| `Min(lo)` · `Max(hi)` · `Between(lo, hi)` | 숫자 · `time.Duration` |
+| `OneOf(vals...)` | 같은 타입 값 중 하나 |
+| `Match(re, want)` | 정규식(`want` 는 오류에 보여 줄 형식 설명) |
+| `Each(fn)` · `Unique` | 문자열 목록의 항목마다 · 중복 금지(오류 경로에 `[i]`) |
+
+직접 만든 `func(T) error` 도 `Check` 에 넘길 수 있습니다.
+
 ## confloader 에서 옮기기
 
 | confloader | confkit |
@@ -126,7 +185,7 @@ if errors.As(err, &nf) {
 | `FileLoader(path)` | `LoadFile(path)` — 파일을 읽지 못하면 오류(confloader 는 빈 설정) |
 | `AWSParamLoader(region, key)` · `AWSParamLoaderV2(ctx, region, key)` | `LoadParam(ctx, key, WithRegion(region))` |
 | `AWSSecretLoader(region, key)` · `AWSSecretLoaderV2(ctx, region, key)` | `LoadSecret(ctx, key, WithRegion(region))` |
-| `Param` · `Conf` · `Keyload` · `Conflist` · `InterfaceToSlice` | 같음 |
+| `Param` · `Conf` · `Keyload` · `Conflist` · `InterfaceToSlice` | 같음(새 코드는 섹션 리더 사용) |
 
 달라진 동작은 두 가지입니다.
 
