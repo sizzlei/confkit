@@ -36,6 +36,15 @@
 //
 //	merged, overrides := confkit.Merge(base, override)
 //
+// # 설정 다시 받기
+//
+// Holder 는 원격 설정을 다시 받아 버전이 바뀌었을 때만 해석 · 적용하고,
+// 받기 · 해석에 실패하면 마지막으로 적용한 설정을 유지합니다.
+//
+//	h := confkit.NewHolder(fetch, parse)
+//	cfg, err := h.WaitFirst(ctx, onWait) // 기동 때
+//	cfg, changed, err := h.Refresh(ctx)  // 주기적으로
+//
 // # confloader 와의 관계
 //
 // github.com/sizzlei/confloader 를 대체합니다. Param · Conf 타입의 이름 · 필드 · YAML 태그와

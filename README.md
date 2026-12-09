@@ -200,6 +200,54 @@ r := confkit.NewReader(merged)
 - 한 레이어 안에 같은 섹션이 여러 번이면 마지막 것을 씁니다(`Keyload` 와 같음).
 - 섹션의 `Conf` map 은 복사하지 않습니다.
 
+## 설정 다시 받기 — Holder
+
+설정을 원격에서 주기적으로 다시 받아 쓰는 서비스용입니다. 받는 방법과 해석 방법을 함수로 넘깁니다.
+
+```go
+fetch := func(ctx context.Context) (confkit.Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	text, updatedAt, err := client.FetchConfig(ctx) // 서비스의 원격 설정 API
+	if err != nil {
+		return confkit.Snapshot{}, fmt.Errorf("설정 서버에서 받지 못함: %w", err)
+	}
+	return confkit.Snapshot{Data: []byte(text), Version: updatedAt.UTC().Format(time.RFC3339Nano)}, nil
+}
+parse := func(s confkit.Snapshot) (*Config, []string, error) {
+	remote, err := confkit.Parse(s.Data)
+	if err != nil {
+		return nil, nil, err
+	}
+	merged, _ := confkit.Merge(remote, local) // local: 기동 때 읽어 둔 설정
+	return fromParam(merged)                  // Reader 로 값 · 경고 · 오류
+}
+
+h := confkit.NewHolder(fetch, parse)
+
+// 기동: 맞는 설정을 받을 때까지 5s · 10s · 20s · 40s · 1m 간격으로 다시 받음
+cfg, err := h.WaitFirst(ctx, func(attempt int, next time.Duration, problem string) {
+	log.Printf("설정 대기 %d회차(%s 후 다시): %s", attempt, next, problem)
+})
+
+// 돌고 있을 때: 주기적으로
+cfg, changed, err := h.Refresh(ctx)
+if err != nil {
+	log.Printf("마지막 설정으로 계속: %s", h.Problem())
+} else if changed {
+	apply(cfg)
+	for _, w := range h.Warnings() {
+		log.Println(w)
+	}
+}
+```
+
+- `Refresh` 는 버전(`Snapshot.Version`)이 바뀌었을 때만 해석합니다. 버전이 비어 있으면 원문의 sha256 으로 비교합니다.
+- 받기 · 해석에 실패하면 마지막으로 적용한 설정을 그대로 두고 오류를 돌려줍니다. 지난번에 실패한 버전이 다시 오면 다시 해석하지 않고 같은 오류를 돌려줍니다.
+- `Problem()` 은 마지막 문제(정상이면 `""`)로 상태 화면 등에 씁니다. 오류 문자열을 그대로 쓰므로 앞에 붙일 설명은 받기 · 해석 함수의 오류에 넣습니다.
+- 재시도 간격은 `WithWaitSchedule(steps...)` 로 바꿉니다(마지막 간격 반복).
+- 여러 고루틴에서 함께 써도 됩니다.
+
 ## confloader 에서 옮기기
 
 | confloader | confkit |
